@@ -1,0 +1,66 @@
+name: Render Kindle dashboard
+
+# Runs on Windows so it can use the same PowerShell renderer (and the same fonts)
+# that the design was built and tested with.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'   # GitHub's scheduler is best-effort; late runs are harmless
+                             # because the Kindle draws the clock itself.
+  workflow_dispatch:          # lets you run it by hand from the Actions tab
+
+concurrency:
+  group: render
+  cancel-in-progress: true
+
+jobs:
+  render:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Render the dashboard image
+        shell: powershell
+        env:
+          CITY: ${{ vars.CITY }}
+          LAT: ${{ vars.LAT }}
+          LON: ${{ vars.LON }}
+          TZ_NAME: ${{ vars.TZ_WINDOWS }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $city = if ($env:CITY) { $env:CITY } else { 'Demnate' }
+          $lat  = if ($env:LAT)  { [double]$env:LAT } else { 31.73443 }
+          $lon  = if ($env:LON)  { [double]$env:LON } else { -7.00505 }
+          $tz   = if ($env:TZ_NAME) { $env:TZ_NAME } else { 'Morocco Standard Time' }
+          .\render\Build-KindleDashboard.ps1 -Out dash.png -Cloud `
+              -City $city -Lat $lat -Lon $lon -TimeZone $tz -ConfigDir .\config
+          $f = Get-Item dash.png
+          Write-Host ("rendered {0} bytes" -f $f.Length)
+          if ($f.Length -lt 3000) { throw "image looks too small - render probably failed" }
+
+      - name: Upload to Cloudflare KV
+        shell: powershell
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_KV_NAMESPACE_ID: ${{ secrets.CF_KV_NAMESPACE_ID }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($n in 'CF_API_TOKEN','CF_ACCOUNT_ID','CF_KV_NAMESPACE_ID') {
+            if (-not (Get-Item "env:$n" -ErrorAction SilentlyContinue).Value) { throw "secret $n is not set" }
+          }
+          $uri = "https://api.cloudflare.com/client/v4/accounts/$env:CF_ACCOUNT_ID/storage/kv/namespaces/$env:CF_KV_NAMESPACE_ID/values/dash.png"
+          $bytes = [System.IO.File]::ReadAllBytes("$PWD\dash.png")
+          $r = Invoke-RestMethod -Method Put -Uri $uri `
+                 -Headers @{ Authorization = "Bearer $env:CF_API_TOKEN" } `
+                 -ContentType 'application/octet-stream' -Body $bytes
+          if (-not $r.success) { throw ("Cloudflare rejected the upload: " + ($r.errors | ConvertTo-Json -Compress)) }
+          Write-Host "uploaded dash.png to Cloudflare KV"
+
+      - name: Save a copy you can view in the Actions run
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-preview
+          path: dash.png
+          retention-days: 3
