@@ -222,28 +222,27 @@ if ($Cloud) {
 } else { $now = Get-Date }
 $M=28
 
-if ($Cloud) {
-    # The Kindle stamps the live clock (top-left) and battery/Wi-Fi (top-right) itself,
-    # so leave those areas empty and only draw what changes slowly.
-    T $g $now.ToString('dddd, d MMMM yyyy',$CI) 25 'Regular' $dk $M 104
-    T $g ("{0}, Morocco" -f $City) 19 'Regular' $dk ($W-$M) 52 'Far'
-    $dataText = if ($fetched) { "Data " + $fetched.ToString('HH:mm',$CI) } else { "No data" }
-    T $g $dataText 17 'Regular' $md ($W-$M) 78 'Far'
-} else {
-    # Header left: big clock + date
-    T $g $now.ToString('HH:mm',$CI) 78 'Bold' $blk 18 6
-    T $g $now.ToString('dddd, d MMMM yyyy',$CI) 25 'Regular' $dk $M 104
-    # Header right: Wi-Fi, battery, city, update time
-    DrawWifi $g 404 36 $Wifi
+# ---- header -----------------------------------------------------------------
+# Left : the live clock sits at the very top (in cloud mode the Kindle stamps it),
+#        with the weekday in large bold capitals underneath as the anchor.
+# Right: date, place, and when the weather/prayer data was fetched.
+# A heavy black rule closes the header - reads crisply on e-ink.
+if (-not $Cloud) {
+    T $g $now.ToString('HH:mm',$CI) 56 'Bold' $blk 18 2
+    DrawWifi $g 404 30 $Wifi
     $batText = if ($Battery -ge 0) { "$Battery%" } else { "--%" }
-    DrawBattery $g 450 22 $Battery $Charging
-    T $g $batText 20 'Bold' $blk ($W-$M) 20 'Far'
-    T $g ("{0}, Morocco" -f $City) 19 'Regular' $dk ($W-$M) 56 'Far'
-    $updText = "Updated " + $now.ToString('HH:mm',$CI)
-    if ($fetched -and ((Get-Date) - $fetched).TotalMinutes -gt 70) { $updText += " (old data)" }
-    T $g $updText 17 'Regular' $md ($W-$M) 81 'Far'
+    DrawBattery $g 450 16 $Battery $Charging
+    T $g $batText 20 'Bold' $blk ($W-$M) 14 'Far'
 }
-HLine $g 140
+T $g $now.ToString('dddd',$CI).ToUpper() 40 'Bold' $blk ($M-2) 70
+T $g $now.ToString('d MMMM yyyy',$CI) 20 'Regular' $dk ($W-$M) 44 'Far'
+T $g ("{0}, Morocco" -f $City) 18 'Regular' $dk ($W-$M) 72 'Far'
+$dataText = if ($fetched) { "Data " + $fetched.ToString('HH:mm',$CI) } else { "No data" }
+if (-not $Cloud -and $fetched -and ((Get-Date) - $fetched).TotalMinutes -gt 70) { $dataText += " (old)" }
+T $g $dataText 16 'Regular' $md ($W-$M) 97 'Far'
+$rule = New-Object System.Drawing.SolidBrush($BLACK)
+$g.FillRectangle($rule, $M, 134, ($W - 2*$M), 4)
+$rule.Dispose()
 
 # Weather
 if($wx){
