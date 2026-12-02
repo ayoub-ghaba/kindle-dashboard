@@ -190,13 +190,29 @@ $cached = $null
 if (Test-Path $cacheFile) { try { $cached = Get-Content $cacheFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $cached = $null } }
 $cacheTime = if ($cached) { [datetime]::ParseExact($cached.fetched,'yyyy-MM-ddTHH:mm:ss',$CI) } else { [datetime]::MinValue }
 
+# One flaky call should not blank out a whole section, so retry a few times with a
+# pause. (A single failed weather call is what produced "Weather unavailable".)
+function Get-Json($uri, $tries = 4) {
+    for ($i = 1; $i -le $tries; $i++) {
+        try {
+            return Invoke-RestMethod -TimeoutSec 25 -Uri $uri -Headers @{ 'User-Agent' = 'kindle-dashboard' }
+        } catch {
+            Write-Host ("attempt {0}/{1} failed: {2}" -f $i, $tries, $_.Exception.Message)
+            if ($i -lt $tries) { Start-Sleep -Seconds (3 * $i) }
+        }
+    }
+    return $null
+}
+
 $wx=$null; $pr=$null; $fetched=$null
 if ($cached -and ((Get-Date) - $cacheTime).TotalMinutes -lt $DataMaxAgeMin) {
     $wx=$cached.wx; $pr=$cached.pr; $fetched=$cacheTime
 } else {
     $lat=$Lat.ToString($CI); $lon=$Lon.ToString($CI)
-    try{ $wx=Invoke-RestMethod -TimeoutSec 25 -Uri "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=4" }catch{}
-    try{ $pr=Invoke-RestMethod -TimeoutSec 25 -Uri "https://api.aladhan.com/v1/timings?latitude=$lat&longitude=$lon&method=21" }catch{}
+    $wx = Get-Json "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=4"
+    $pr = Get-Json "https://api.aladhan.com/v1/timings?latitude=$lat&longitude=$lon&method=21"
+    if (-not $wx) { Write-Host "WARNING: weather could not be fetched" }
+    if (-not $pr) { Write-Host "WARNING: prayer times could not be fetched" }
     if ($wx -and $pr) {
         $fetched = Get-Date
         @{ fetched = $fetched.ToString('yyyy-MM-ddTHH:mm:ss',$CI); wx = $wx; pr = $pr } | ConvertTo-Json -Depth 20 | Set-Content $cacheFile -Encoding UTF8
