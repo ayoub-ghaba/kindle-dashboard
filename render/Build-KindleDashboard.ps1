@@ -223,23 +223,23 @@ if ($Cloud) {
 $M=28
 
 # ---- header -----------------------------------------------------------------
-# Left : the live clock sits at the very top (in cloud mode the Kindle stamps it),
-#        with the weekday in large bold capitals underneath as the anchor.
-# Right: date, place, and when the weather/prayer data was fetched.
+# LEFT  (x 0-330, y 0-130) is RESERVED: in cloud mode the Kindle stamps the live
+#       clock and a battery/Wi-Fi line there itself, every minute.
+# RIGHT carries the big bold weekday, the date, the place and the data time.
 # A heavy black rule closes the header - reads crisply on e-ink.
 if (-not $Cloud) {
-    T $g $now.ToString('HH:mm',$CI) 56 'Bold' $blk 18 2
-    DrawWifi $g 404 30 $Wifi
-    $batText = if ($Battery -ge 0) { "$Battery%" } else { "--%" }
-    DrawBattery $g 450 16 $Battery $Charging
-    T $g $batText 20 'Bold' $blk ($W-$M) 14 'Far'
+    # Local mode draws what the Kindle would otherwise stamp.
+    T $g $now.ToString('HH:mm',$CI) 58 'Bold' $blk 20 0
+    $st = "WiFi {0}%  Bat {1}%" -f $(if($Wifi -ge 0){$Wifi}else{'--'}), $(if($Battery -ge 0){$Battery}else{'--'})
+    if ($Charging -eq 1) { $st += "  +" }
+    T $g $st 19 'Bold' $dk 24 86
 }
-T $g $now.ToString('dddd',$CI).ToUpper() 40 'Bold' $blk ($M-2) 70
-T $g $now.ToString('d MMMM yyyy',$CI) 20 'Regular' $dk ($W-$M) 44 'Far'
-T $g ("{0}, Morocco" -f $City) 18 'Regular' $dk ($W-$M) 72 'Far'
+T $g $now.ToString('dddd',$CI).ToUpper() 36 'Bold' $blk ($W-$M) 14 'Far'
+T $g $now.ToString('d MMMM yyyy',$CI) 20 'Regular' $dk ($W-$M) 62 'Far'
+T $g ("{0}, Morocco" -f $City) 17 'Regular' $dk ($W-$M) 88 'Far'
 $dataText = if ($fetched) { "Data " + $fetched.ToString('HH:mm',$CI) } else { "No data" }
 if (-not $Cloud -and $fetched -and ((Get-Date) - $fetched).TotalMinutes -gt 70) { $dataText += " (old)" }
-T $g $dataText 16 'Regular' $md ($W-$M) 97 'Far'
+T $g $dataText 15 'Regular' $md ($W-$M) 110 'Far'
 $rule = New-Object System.Drawing.SolidBrush($BLACK)
 $g.FillRectangle($rule, $M, 134, ($W - 2*$M), 4)
 $rule.Dispose()
